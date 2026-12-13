@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "id": "lyricsplus",
+  "version": "1.0.0+mc26.2",
+  "name": "ErlikLyrics",
+  "description": "Synced in-world & HUD lyrics for Minecraft 26.2 powered by YouTube Music (ytm-rs), LRCLIB, Better Lyrics, and YouTube Auto-Captions. Based on LyricsPlus (MIT) by FRK.",
+  "authors": [
+    "Er1ikHan"
+  ],
+  "contributors": [
+    "FRK (Original LyricsPlus)"
+  ],
+  "contact": {
+    "homepage": "https://modrinth.com/mod/erliklyrics",
+    "sources": "https://github.com/Er1ikHan/ErlikLyrics",
+    "issues": "https://github.com/Er1ikHan/ErlikLyrics/issues"
+  },
+  "license": "MIT",
+  "icon": "assets/lyricsplus/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.lyricsplus.mc.LyricsPlusMod"
+    ],
+    "modmenu": [
+      "com.lyricsplus.mc.ModMenuCompat"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.18.0",
+    "minecraft": ">=26.2 <26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  },
+  "suggests": {
+    "modmenu": "*"
+  }
+}
