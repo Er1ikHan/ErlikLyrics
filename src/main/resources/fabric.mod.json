@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "lyricsplus",
-  "version": "1.0.0+mc26.2",
+  "version": "1.1.0+mc26.2",
   "name": "ErlikLyrics",
-  "description": "Synced in-world & HUD lyrics for Minecraft 26.2 powered by YouTube Music (ytm-rs), LRCLIB, Better Lyrics, and YouTube Auto-Captions. Based on LyricsPlus (MIT) by FRK.",
+  "description": "Synced in-world & HUD lyrics for Minecraft 26.2 powered by ErlikTube / ErlikMusic live Whisper AI bridge, LRCLIB, Better Lyrics, and Unison. Based on LyricsPlus (MIT) by FRK.",
   "authors": [
     "Er1ikHan"
   ],

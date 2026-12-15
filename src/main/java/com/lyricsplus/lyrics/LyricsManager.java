@@ -146,8 +146,12 @@ public final class LyricsManager {
 
     public synchronized void onBridgeCaptions(String trackKey, String lrc, String kind, String lang) {
         if (trackKey == null || !trackKey.equals(this.key)) return;
+        boolean streamUpdate = this.usingBridgeCaptions
+            || "ai-whisper".equalsIgnoreCase(kind)
+            || "ai-status".equalsIgnoreCase(kind);
         boolean needsUpgrade = this.status == Status.NOT_FOUND
             || this.status == Status.LOADING
+            || streamUpdate
             || (this.currentTrack != null && hasDurationMismatch(this.lines, this.currentTrack.durationMs()));
         if (needsUpgrade) {
             applyBridgeCaptions(trackKey, new LocalBridgeServer.CaptionData(lrc, kind, lang));
@@ -174,7 +178,14 @@ public final class LyricsManager {
             this.usingBridgeCaptions = true;
             this.retryAt = 0L;
             setStatus(Status.READY);
-            String label = "asr".equalsIgnoreCase(cap.kind()) ? "YouTube Auto CC" : "YouTube CC";
+            String label;
+            if ("ai-whisper".equalsIgnoreCase(cap.kind())) {
+                label = "ErlikTube Whisper AI";
+            } else if ("ai-status".equalsIgnoreCase(cap.kind())) {
+                label = "ErlikTube Whisper AI (loading)";
+            } else {
+                label = "Bridge Lyrics";
+            }
             if (cap.lang() != null && !cap.lang().isBlank()) {
                 label = label + " " + cap.lang();
             }
@@ -224,8 +235,8 @@ public final class LyricsManager {
             return;
         }
 
-        // Otherwise run the full ytm-rs 3-tier chain:
-        // 1) ytm-rs disk cache -> 2) Better Lyrics + Unison + Smart LRCLIB / speed-edit -> 3) YouTube CC/ASR
+        // Otherwise run the ErlikLyrics pipeline:
+        // 1) ErlikTube disk cache -> 2) Better Lyrics + Unison + Smart LRCLIB / speed-edit
         YtmRsClient.fetchBestAsync(track).thenAccept(ytmRes -> handleYtmRsResult(id, track, result, ytmRes));
     }
 
@@ -263,7 +274,7 @@ public final class LyricsManager {
         Diag.set(
             "lyrics",
             "none found for \"" + LrclibClient.cleanArtist(track.artist())
-                + " - " + LrclibClient.cleanTitle(track.title()) + "\" (LRCLIB + BetterLyrics + Unison + YT CC)"
+                + " - " + LrclibClient.cleanTitle(track.title()) + "\" (LRCLIB + BetterLyrics + Unison)"
         );
     }
 }

@@ -95,6 +95,7 @@ public final class YtmRsClient {
         "NeteaseSynced",
         "OriginalRetimed",
         "LocalSynced",
+        "AiWhisper",
         "MusixmatchSaved"
     );
 
@@ -157,14 +158,6 @@ public final class YtmRsClient {
         FetchResult smartLrc = fetchSmartLrclib(candidates, durationMs);
         if (smartLrc != null && smartLrc.found()) {
             return smartLrc;
-        }
-
-        // Tier 3: YouTube / Google Auto-Captions (CC / ASR) via fast Innertube ANDROID player
-        if (videoId != null && !videoId.isBlank()) {
-            FetchResult ytCaptions = fetchYouTubeCaptions(videoId);
-            if (ytCaptions != null && ytCaptions.found()) {
-                return ytCaptions;
-            }
         }
 
         return new FetchResult(List.of(), "", true);
@@ -297,11 +290,15 @@ public final class YtmRsClient {
         List<Path> dirs = new ArrayList<>();
         String appData = System.getenv("APPDATA");
         if (appData != null && !appData.isBlank()) {
+            dirs.add(Path.of(appData, "ErlikTube", "data"));
+            dirs.add(Path.of(appData, "ErlikTube"));
             dirs.add(Path.of(appData, "ytm-rs", "data"));
             dirs.add(Path.of(appData, "ytm-rs"));
         }
         String localAppData = System.getenv("LOCALAPPDATA");
         if (localAppData != null && !localAppData.isBlank()) {
+            dirs.add(Path.of(localAppData, "ErlikTube", "data"));
+            dirs.add(Path.of(localAppData, "ErlikTube"));
             dirs.add(Path.of(localAppData, "ytm-rs", "data"));
             dirs.add(Path.of(localAppData, "ytm-rs"));
         }
@@ -309,7 +306,11 @@ public final class YtmRsClient {
     }
 
     private static String resolveYtmRsVideoId(TrackInfo track) {
-        if (track == null || !track.source().toLowerCase(Locale.ROOT).contains("ytm-rs")) {
+        if (track == null) {
+            return null;
+        }
+        String src = track.source().toLowerCase(Locale.ROOT);
+        if (!src.contains("ytm-rs") && !src.contains("erliktube")) {
             return null;
         }
         for (Path dir : ytmRsDataDirs()) {
@@ -878,7 +879,7 @@ public final class YtmRsClient {
     }
 
     // -------------------------------------------------------------------------
-    // Tier 3: YouTube / Google Auto-Captions (CC / ASR)
+    // YouTube videoId lookup (for Better Lyrics Proxy / Unison matching)
     // -------------------------------------------------------------------------
 
     private static String searchYouTubeVideoId(List<Candidate> candidates, TrackInfo track) {
@@ -914,234 +915,6 @@ public final class YtmRsClient {
             return m.find() ? m.group(1) : null;
         } catch (Exception e) {
             return null;
-        }
-    }
-
-    public static FetchResult fetchYouTubeCaptions(String videoId) {
-        if (videoId == null || videoId.isBlank()) return null;
-        try {
-            JsonArray tracks = null;
-            String defaultAudioLang = "";
-
-            // Primary: fast Innertube ANDROID player API
-            try {
-                JsonObject client = new JsonObject();
-                client.addProperty("clientName", "ANDROID");
-                client.addProperty("clientVersion", "20.10.38");
-                client.addProperty("hl", "tr");
-                client.addProperty("gl", "TR");
-                JsonObject context = new JsonObject();
-                context.add("client", client);
-                JsonObject payload = new JsonObject();
-                payload.add("context", context);
-                payload.addProperty("videoId", videoId);
-
-                HttpRequest req = HttpRequest.newBuilder(URI.create("https://www.youtube.com/youtubei/v1/player?prettyPrint=false"))
-                    .header("User-Agent", "com.google.android.youtube/20.10.38 (Linux; U; Android 14)")
-                    .header("Content-Type", "application/json")
-                    .timeout(Duration.ofSeconds(7L))
-                    .POST(HttpRequest.BodyPublishers.ofString(payload.toString(), StandardCharsets.UTF_8))
-                    .build();
-                HttpResponse<String> resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-                if (resp.statusCode() == 200 && resp.body() != null && !resp.body().isBlank()) {
-                    JsonObject root = JsonParser.parseString(resp.body()).getAsJsonObject();
-                    if (root.has("captions") && root.get("captions").isJsonObject()) {
-                        JsonObject cap = root.getAsJsonObject("captions");
-                        if (cap.has("playerCaptionsTracklistRenderer") && cap.get("playerCaptionsTracklistRenderer").isJsonObject()) {
-                            JsonObject renderer = cap.getAsJsonObject("playerCaptionsTracklistRenderer");
-                            if (renderer.has("captionTracks") && renderer.get("captionTracks").isJsonArray()) {
-                                tracks = renderer.getAsJsonArray("captionTracks");
-                            }
-                        }
-                    }
-                    if (root.has("videoDetails") && root.get("videoDetails").isJsonObject()) {
-                        defaultAudioLang = s(root.getAsJsonObject("videoDetails"), "defaultAudioLanguage");
-                    }
-                }
-            } catch (Exception ignored) {
-            }
-
-            // Fallback: watch page HTML if Innertube returned no tracks
-            if (tracks == null || tracks.size() == 0) {
-                HttpRequest watchReq = HttpRequest.newBuilder(URI.create("https://www.youtube.com/watch?v=" + enc(videoId)))
-                    .header("User-Agent", YOUTUBE_UA)
-                    .header("Accept-Language", "tr-TR,tr;q=0.9,en;q=0.8")
-                    .timeout(Duration.ofSeconds(7L))
-                    .GET()
-                    .build();
-                HttpResponse<String> watchResp = HTTP.send(watchReq, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-                if (watchResp.statusCode() == 200 && watchResp.body() != null) {
-                    String html = watchResp.body();
-                    tracks = extractCaptionTracks(html);
-                    Matcher langMatcher = Pattern.compile("\"defaultAudioLanguage\":\"([^\"]+)\"").matcher(html);
-                    if (langMatcher.find()) {
-                        defaultAudioLang = langMatcher.group(1);
-                    }
-                }
-            }
-
-            if (tracks == null || tracks.size() == 0) return null;
-
-            JsonObject chosen = pickBestCaptionTrack(tracks, defaultAudioLang);
-            if (chosen == null) return null;
-
-            String baseUrl = s(chosen, "baseUrl").replace("\\u0026", "&");
-            if (baseUrl.isBlank()) return null;
-
-            String jsonUrl = baseUrl.matches(".*[?&]fmt=[^&]*.*")
-                ? baseUrl.replaceAll("([?&])fmt=[^&]*", "$1fmt=json3")
-                : (baseUrl + (baseUrl.contains("?") ? "&" : "?") + "fmt=json3");
-            HttpRequest capReq = HttpRequest.newBuilder(URI.create(jsonUrl))
-                .header("User-Agent", "com.google.android.youtube/20.10.38 (Linux; U; Android 14)")
-                .timeout(Duration.ofSeconds(7L))
-                .GET()
-                .build();
-            HttpResponse<String> capResp = HTTP.send(capReq, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (capResp.statusCode() != 200 || capResp.body() == null || capResp.body().isBlank()) return null;
-
-            List<LyricLine> lines = parseJson3Captions(capResp.body());
-            if (!hasNonBlankLine(lines)) return null;
-
-            String kind = s(chosen, "kind");
-            String lang = s(chosen, "languageCode");
-            String label = ("asr".equalsIgnoreCase(kind) ? "YouTube Auto CC" : "YouTube CC")
-                + (lang.isBlank() ? "" : " " + lang);
-            return new FetchResult(lines, label, true);
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    private static JsonArray extractCaptionTracks(String html) {
-        int idx = html.indexOf("\"captionTracks\":");
-        if (idx < 0) return null;
-        int start = html.indexOf('[', idx);
-        if (start < 0) return null;
-        int depth = 0;
-        boolean inStr = false;
-        boolean esc = false;
-        for (int i = start; i < html.length(); i++) {
-            char c = html.charAt(i);
-            if (esc) {
-                esc = false;
-                continue;
-            }
-            if (c == '\\' && inStr) {
-                esc = true;
-                continue;
-            }
-            if (c == '"') {
-                inStr = !inStr;
-                continue;
-            }
-            if (!inStr) {
-                if (c == '[') depth++;
-                else if (c == ']') {
-                    depth--;
-                    if (depth == 0) {
-                        String arrStr = html.substring(start, i + 1);
-                        try {
-                            return JsonParser.parseString(arrStr).getAsJsonArray();
-                        } catch (Exception e) {
-                            return null;
-                        }
-                    }
-                }
-            }
-        }
-        return null;
-    }
-
-    private static JsonObject pickBestCaptionTrack(JsonArray tracks, String defaultAudioLang) {
-        JsonObject asr = null;
-        for (JsonElement el : tracks) {
-            if (!el.isJsonObject()) continue;
-            JsonObject obj = el.getAsJsonObject();
-            if ("asr".equalsIgnoreCase(s(obj, "kind"))) {
-                asr = obj;
-                break;
-            }
-        }
-
-        String rawOrig = (asr != null && !s(asr, "languageCode").isBlank())
-            ? s(asr, "languageCode")
-            : defaultAudioLang;
-        String origBase = baseLang(rawOrig);
-
-        if (!origBase.isEmpty()) {
-            for (JsonElement el : tracks) {
-                if (!el.isJsonObject()) continue;
-                JsonObject obj = el.getAsJsonObject();
-                if (!"asr".equalsIgnoreCase(s(obj, "kind")) && baseLang(s(obj, "languageCode")).equals(origBase)) {
-                    return obj;
-                }
-            }
-            for (JsonElement el : tracks) {
-                if (!el.isJsonObject()) continue;
-                JsonObject obj = el.getAsJsonObject();
-                if ("asr".equalsIgnoreCase(s(obj, "kind")) && baseLang(s(obj, "languageCode")).equals(origBase)) {
-                    return obj;
-                }
-            }
-        }
-        if (asr != null) return asr;
-        for (JsonElement el : tracks) {
-            if (el.isJsonObject()) return el.getAsJsonObject();
-        }
-        return null;
-    }
-
-    private static String baseLang(String code) {
-        if (code == null || code.isBlank()) return "";
-        int dash = code.indexOf('-');
-        String base = dash > 0 ? code.substring(0, dash) : code;
-        return base.trim().toLowerCase(Locale.ROOT);
-    }
-
-    private static List<LyricLine> parseJson3Captions(String raw) {
-        try {
-            JsonObject root = JsonParser.parseString(raw).getAsJsonObject();
-            if (!root.has("events") || !root.get("events").isJsonArray()) return List.of();
-            JsonArray events = root.getAsJsonArray("events");
-
-            record Ev(long start, long dur, String text) {
-            }
-            List<Ev> items = new ArrayList<>();
-            for (JsonElement el : events) {
-                if (!el.isJsonObject()) continue;
-                JsonObject ev = el.getAsJsonObject();
-                if (!ev.has("tStartMs") || !ev.has("segs") || !ev.get("segs").isJsonArray()) continue;
-                long start = Math.max(0L, ev.get("tStartMs").getAsLong());
-                long dur = ev.has("dDurationMs") ? Math.max(0L, ev.get("dDurationMs").getAsLong()) : 0L;
-                StringBuilder sb = new StringBuilder();
-                for (JsonElement segEl : ev.getAsJsonArray("segs")) {
-                    if (segEl.isJsonObject()) {
-                        sb.append(s(segEl.getAsJsonObject(), "utf8"));
-                    }
-                }
-                String text = sb.toString().replaceAll("\\R+", " ").replaceAll("\\s+", " ").trim();
-                if (text.isEmpty()) continue;
-                items.add(new Ev(start, dur, text));
-            }
-
-            items.sort(Comparator.comparingLong(Ev::start));
-            List<LyricLine> out = new ArrayList<>();
-            for (int i = 0; i < items.size(); i++) {
-                Ev cur = items.get(i);
-                LyricLine prev = out.isEmpty() ? null : out.get(out.size() - 1);
-                if (prev != null && prev.text().equals(cur.text())) continue;
-                out.add(new LyricLine(cur.start(), cur.text()));
-                if (cur.dur() > 0L && i + 1 < items.size()) {
-                    long end = cur.start() + cur.dur();
-                    long nextStart = items.get(i + 1).start();
-                    if (nextStart - end > INSTRUMENTAL_GAP_MS) {
-                        out.add(new LyricLine(end, ""));
-                    }
-                }
-            }
-            return withMelodyGaps(out);
-        } catch (Exception e) {
-            return List.of();
         }
     }
 

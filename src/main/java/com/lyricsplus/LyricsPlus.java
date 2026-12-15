@@ -16,7 +16,7 @@ import com.lyricsplus.art.CoverArt;
 
 public final class LyricsPlus {
     public static final String MOD_ID = "lyricsplus";
-    public static final String VERSION = "1.0.0";
+    public static final String VERSION = "1.1.0";
 
     private static Platform platform;
     private static boolean initialized;
@@ -41,7 +41,7 @@ public final class LyricsPlus {
         I18n.refresh();
         LrclibClient.init(p.configDir());
         MediaManager.get().init();
-        System.out.println("[ErlikLyrics] v1.0.0 ready on Minecraft " + p.minecraftVersion());
+        System.out.println("[ErlikLyrics] v1.1.0 ready on Minecraft " + p.minecraftVersion());
     }
 
     public static void tick() {

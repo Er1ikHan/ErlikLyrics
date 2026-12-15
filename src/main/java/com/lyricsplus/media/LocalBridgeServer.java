@@ -49,7 +49,7 @@ public final class LocalBridgeServer implements MediaProvider {
             this.server.createContext("/update", this::update);
             this.server.createContext("/captions", this::captions);
             this.server.createContext("/status", exchange ->
-                reply(exchange, 200, "{\"status\":\"ok\",\"mod\":\"ErlikLyrics\"}")
+                reply(exchange, 200, "{\"status\":\"ok\",\"mod\":\"ErlikLyrics\",\"version\":\"1.1.0\"}")
             );
             this.executor = Executors.newSingleThreadExecutor(r -> {
                 Thread t = new Thread(r, "LyricsPlus-Bridge");
